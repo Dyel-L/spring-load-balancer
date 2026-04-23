@@ -1,0 +1,30 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: load-balancer
+
+# Actuator: health, info, prometheus, metrics endpoints exposed for monitoring
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus, metrics
+  endpoint:
+    health:
+      show-details: always
+
+# Load balancer configuration
+lb:
+  health-check:
+    interval-ms: 10000       # checks each 10 seconds
+    timeout-ms: 3000         # timeout for instance
+    failure-threshold: 3     # 3 fails before marking instance as unhealthy
+    success-threshold: 2     # 2 successes before marking instance as healthy
+  retry:
+    max-attempts: 3          # max retry attempts for failed requests
+
+logging:
+  level:
+    dev.lb: DEBUG

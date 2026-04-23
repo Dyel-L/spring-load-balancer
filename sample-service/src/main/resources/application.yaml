@@ -1,0 +1,15 @@
+server:
+  port: ${SERVER_PORT:8081}   # override with env var SERVER_PORT
+
+spring:
+  application:
+    name: sample-service
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
