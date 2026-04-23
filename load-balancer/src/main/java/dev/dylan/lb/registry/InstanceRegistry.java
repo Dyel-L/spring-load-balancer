@@ -11,76 +11,76 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Registro central de todas as instâncias de serviço.
- * Responsabilidades:
- *   - Armazenar instâncias (register/deregister)
- *   - Responder quais estão disponíveis para receber tráfego
- *   - Aplicar transições de estado (active → unhealthy → active)
- * Thread-safety:
- *   ConcurrentHashMap garante operações atômicas por chave.
- *   As instâncias são records imutáveis — a "mutação" é trocar
- *   a referência no map, nunca alterar o objeto em si.
- *   Isso elimina race conditions sem precisar de synchronized.
- * Por que não uma lista (como CopyOnWriteArrayList)?
- *   Lookup por ID em uma lista é O(n). No ConcurrentHashMap é O(1).
- *   Em um load balancer com centenas de instâncias e milhares de
- *   requisições/segundo, essa diferença importa.
+ * Central registry of all service instances.
+ * Responsibilities:
+ *   - Store instances (register/deregister)
+ *   - Indicate which instances are available to receive traffic
+ *   - Apply state transitions (active -> unhealthy -> active)
+ * Thread safety:
+ *   ConcurrentHashMap guarantees atomic operations per key.
+ *   Instances are immutable records - "mutation" means replacing
+ *   the map reference, never changing the object itself.
+ *   This eliminates race conditions without synchronized blocks.
+ * Why not a list (such as CopyOnWriteArrayList)?
+ *   ID lookup in a list is O(n). In ConcurrentHashMap, it is O(1).
+ *   In a load balancer with hundreds of instances and thousands of
+ *   requests per second, this difference matters.
  */
 @Slf4j
 @Component
 public class InstanceRegistry {
 
-    // Mapa: instanceId → estado atual da instância
+    // Map: instanceId -> current instance state
     private final Map<String, ServiceInstance> instances = new ConcurrentHashMap<>();
 
     // -------------------------------------------------------------------------
-    // Registro e remoção
+    // Registration and removal
     // -------------------------------------------------------------------------
 
     /**
-     * Registra uma nova instância no pool.
-     * Se o ID já existir, ignora (idempotente — seguro para retry).
+     * Registers a new instance in the pool.
+     * If the ID already exists, it is ignored (idempotent - safe for retries).
      */
     public void register(RegistrationRequest request) {
         instances.computeIfAbsent(request.id(), id -> {
             var instance = request.toInstance();
-            log.info("[Registry] Instância registrada: {} → {}", id, instance.url());
+            log.info("[Registry] Instance registered: {} -> {}", id, instance.url());
             return instance;
         });
     }
 
     /**
-     * Remove uma instância do pool imediatamente.
-     * Usado quando a instância se desregistra voluntariamente (shutdown gracioso).
+     * Removes an instance from the pool immediately.
+     * Used when the instance voluntarily deregisters (graceful shutdown).
      */
     public void deregister(String instanceId) {
         var removed = instances.remove(instanceId);
         if (removed != null) {
-            log.info("[Registry] Instância removida: {} (era {})", instanceId, removed.statusLabel());
+            log.info("[Registry] Instance removed: {} (was {})", instanceId, removed.statusLabel());
         }
     }
 
     // -------------------------------------------------------------------------
-    // Transições de estado (chamadas pelo HealthChecker)
+    // State transitions (called by HealthChecker)
     // -------------------------------------------------------------------------
 
     /**
-     * Marca uma instância como não saudável.
-     * Usa compute() para garantir que a leitura e escrita sejam atômicas.
+     * Marks an instance as unhealthy.
+     * Uses compute() to ensure atomic read/write updates.
      *
-     * Se atingir 3 falhas consecutivas, faz draining antes de remover
-     * (permite que conexões abertas terminem).
+     * If it reaches 3 consecutive failures, starts draining before removal
+     * (allows open connections to finish).
      */
     public void markUnhealthy(String instanceId) {
         instances.compute(instanceId, (id, current) -> {
             if (current == null) return null;
 
             var unhealthy = current.markUnhealthy();
-            log.warn("[Registry] {} → {}", id, unhealthy.statusLabel());
+            log.warn("[Registry] {} -> {}", id, unhealthy.statusLabel());
 
-            // Após 3 falhas consecutivas, inicia draining
+            // After 3 consecutive failures, start draining
             if (unhealthy.failureCount() >= 3) {
-                log.error("[Registry] {} atingiu 3 falhas — iniciando draining", id);
+                log.error("[Registry] {} reached 3 failures - starting draining", id);
                 return unhealthy.startDraining();
             }
 
@@ -89,59 +89,59 @@ public class InstanceRegistry {
     }
 
     /**
-     * Marca uma instância como saudável (recuperação após falha).
-     * Reseta o contador de falhas e volta ao pool ativo.
+     * Marks an instance as healthy (recovery after failure).
+     * Resets the failure counter and returns it to the active pool.
      */
     public void markHealthy(String instanceId) {
         instances.compute(instanceId, (id, current) -> {
             if (current == null) return null;
-            if (current instanceof ServiceInstance.Active) return current; // já ativa, sem-op
+            if (current instanceof ServiceInstance.Active) return current; // already active, no-op
 
             var recovered = current.recover();
-            log.info("[Registry] {} recuperada → ACTIVE", id);
+            log.info("[Registry] {} recovered -> ACTIVE", id);
             return recovered;
         });
     }
 
     // -------------------------------------------------------------------------
-    // Consultas (chamadas pelo algoritmo de balanceamento)
+    // Queries (called by the load-balancing algorithm)
     // -------------------------------------------------------------------------
 
     /**
-     * Retorna apenas as instâncias ATIVAS — o que o algoritmo consume.
+     * Returns only ACTIVE instances - what the algorithm consumes.
      *
-     * Usa pattern matching do Java 21+ no instanceof para filtrar
-     * pelo tipo concreto do sealed interface, sem cast manual.
+     * Uses Java 21+ pattern matching with instanceof to filter
+     * by concrete sealed-interface type, without manual casts.
      */
     public List<ServiceInstance.Active> getActiveInstances() {
         return instances.values().stream()
                 .filter(i -> i instanceof ServiceInstance.Active)
                 .map(i -> (ServiceInstance.Active) i)
-                .toList(); // List imutável — Java 16+
+                .toList(); // Immutable List - Java 16+
     }
 
     /**
-     * Retorna todas as instâncias (todos os estados).
-     * Usado pelo endpoint de administração e pelo dashboard.
+     * Returns all instances (all states).
+     * Used by the admin endpoint and dashboard.
      */
     public List<ServiceInstance> getAllInstances() {
         return List.copyOf(instances.values());
     }
 
     /**
-     * Busca uma instância específica por ID.
-     * Optional comunica explicitamente que pode não existir.
+     * Finds a specific instance by ID.
+     * Optional explicitly communicates that it may not exist.
      */
     public Optional<ServiceInstance> findById(String instanceId) {
         return Optional.ofNullable(instances.get(instanceId));
     }
 
     /**
-     * Snapshot de métricas — usado pelo Actuator e Prometheus.
+     * Metrics snapshot - used by Actuator and Prometheus.
      *
-     * Switch expression com pattern matching (Java 21+):
-     * o compilador exige que todos os subtipos do sealed
-     * interface sejam tratados — impossível esquecer um caso.
+     * Switch expression with pattern matching (Java 21+):
+     * the compiler requires all sealed-interface subtypes
+     * to be handled - making it impossible to miss a case.
      */
     public RegistryStats stats() {
         var all = instances.values();
@@ -159,12 +159,12 @@ public class InstanceRegistry {
     }
 
     // -------------------------------------------------------------------------
-    // RegistryStats como record aninhado
+    // RegistryStats as a nested record
     // -------------------------------------------------------------------------
 
     /**
-     * Snapshot imutável das contagens do registry.
-     * Record: zero boilerplate, serialização JSON automática pelo Jackson.
+     * Immutable snapshot of registry counters.
+     * Record: zero boilerplate, automatic JSON serialization by Jackson.
      */
     public record RegistryStats(
             int active,

@@ -11,7 +11,7 @@
 
     <artifactId>sample-service</artifactId>
     <name>Sample Service</name>
-    <description>Microserviço de exemplo que será balanceado</description>
+    <description>Microservice that will be load balanced</description>
 
     <dependencies>
 

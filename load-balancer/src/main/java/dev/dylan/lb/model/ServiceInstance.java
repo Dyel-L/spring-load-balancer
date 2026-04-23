@@ -7,7 +7,7 @@ public sealed interface ServiceInstance
 
         permits ServiceInstance.Active, ServiceInstance.Draining, ServiceInstance.Unhealthy {
 
-    // --- Contrato comum a todos os estados ---
+    // --- Common contract for all states ---
 
     String id();
     String host();
@@ -24,12 +24,12 @@ public sealed interface ServiceInstance
         return url() + "/actuator/health";
     }
 
-    // --- Estados como Records ---
+    // --- States as Records ---
 
     /**
-     * Instância ativa: recebe tráfego normalmente.
-     * weight: quanto tráfego relativo recebe (usado no Weighted Round Robin).
-     * activeConnections: contador thread-safe de conexões abertas (Least Connections).
+     * Active instance: receives traffic normally.
+     * weight: relative share of traffic (used by Weighted Round Robin).
+     * activeConnections: thread-safe counter of open connections (Least Connections).
      */
     record Active(
             String id,
@@ -40,7 +40,7 @@ public sealed interface ServiceInstance
             AtomicInteger activeConnections
     ) implements ServiceInstance {
 
-        // Construtor compacto com validações
+        // Compact constructor with validations
         public Active {
             if (id == null || id.isBlank())        throw new IllegalArgumentException("id cannot be blank");
             if (host == null || host.isBlank())    throw new IllegalArgumentException("host cannot be blank");
@@ -48,7 +48,7 @@ public sealed interface ServiceInstance
             if (weight < 1)                        throw new IllegalArgumentException("weight must be >= 1");
         }
 
-        /** Atalho para criar uma instância com configurações padrão */
+        /** Shortcut to create an instance with default settings. */
         public static Active of(String id, String host, int port) {
             return new Active(id, host, port, 1, Instant.now(), new AtomicInteger(0));
         }
@@ -59,9 +59,9 @@ public sealed interface ServiceInstance
     }
 
     /**
-     * Instância em draining: não recebe novas requisições,
-     * mas termina as conexões que já estão abertas.
-     * startedAt: quando o draining começou (para timeout).
+     * Draining instance: does not receive new requests,
+     * but finishes already-open connections.
+     * startedAt: when draining started (for timeout handling).
      */
     record Draining(
             String id,
@@ -74,9 +74,9 @@ public sealed interface ServiceInstance
     ) implements ServiceInstance {}
 
     /**
-     * Instância não saudável: removida do pool.
-     * failureCount: quantas falhas consecutivas foram detectadas.
-     * lastFailureAt: timestamp da última falha (para backoff).
+     * Unhealthy instance: removed from the pool.
+     * failureCount: number of consecutive failures detected.
+     * lastFailureAt: timestamp of the last failure (for backoff).
      */
     record Unhealthy(
             String id,
@@ -89,25 +89,25 @@ public sealed interface ServiceInstance
             Instant lastFailureAt
     ) implements ServiceInstance {}
 
-    // --- Transições de estado (imutáveis — retornam novos records) ---
+    // --- State transitions (immutable - return new records) ---
 
-    /** Active → Draining */
+    /** Active -> Draining */
     default Draining startDraining() {
         return new Draining(id(), host(), port(), weight(), registeredAt(), activeConnections(), Instant.now());
     }
 
-    /** Qualquer estado → Unhealthy (incrementa falhas) */
+    /** Any state -> Unhealthy (increments failures). */
     default Unhealthy markUnhealthy() {
         int failures = (this instanceof Unhealthy u) ? u.failureCount() + 1 : 1;
         return new Unhealthy(id(), host(), port(), weight(), registeredAt(), activeConnections(), failures, Instant.now());
     }
 
-    /** Qualquer estado → Active (recuperação) */
+    /** Any state -> Active (recovery). */
     default Active recover() {
         return new Active(id(), host(), port(), weight(), registeredAt(), new AtomicInteger(0));
     }
 
-    // --- Helpers de status legível (útil para logs e métricas) ---
+    // --- Human-readable status helpers (useful for logs and metrics) ---
 
     default String statusLabel() {
         return switch (this) {

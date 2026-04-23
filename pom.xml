@@ -11,7 +11,7 @@
     <packaging>pom</packaging>
 
     <name>Spring Load Balancer</name>
-    <description>Load Balancer implementado em Java 25 + Spring Boot 4</description>
+    <description>Load Balancer implemented in Java 25 + Spring Boot 4</description>
 
     <modules>
         <module>load-balancer</module>

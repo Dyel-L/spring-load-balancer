@@ -17,8 +17,8 @@ public class SampleServiceApplication {
 }
 
 /**
- * Endpoint simples para demonstrar que o load balancer está distribuindo.
- * Retorna o hostname e porta — assim você vê qual instância respondeu.
+ * Simple endpoint to demonstrate that the load balancer is distributing traffic.
+ * Returns hostname and port so you can see which instance handled the request.
  */
 @RestController
 class HelloController {
@@ -27,7 +27,7 @@ class HelloController {
     public Response hello() throws UnknownHostException {
         var port = System.getProperty("server.port", "?");
         var host = InetAddress.getLocalHost().getHostName();
-        return new Response("Olá do " + host + ":" + port, host, port);
+        return new Response("Hello from " + host + ":" + port, host, port);
     }
 
     record Response(String message, String host, String port) {}

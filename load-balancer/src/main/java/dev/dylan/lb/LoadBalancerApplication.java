@@ -5,10 +5,10 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
- * Ponto de entrada do Load Balancer.
+ * Entry point for the Load Balancer.
  *
- * @EnableScheduling ativa o HealthChecker (@Scheduled) que verificará
- * periodicamente se as instâncias registradas estão respondendo.
+ * @EnableScheduling enables HealthChecker (@Scheduled), which periodically
+ * verifies whether registered instances are responding.
  */
 @SpringBootApplication
 @EnableScheduling
